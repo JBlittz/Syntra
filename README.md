@@ -1,4 +1,4 @@
-# Neural Agents
+# Syntra
 
 Mapa neural de agentes de IA: cada **área** é um agente (hub), cada **ponto** é uma tarefa ou habilidade,
 e as **linhas** mostram dependências (sólida, com seta) ou conexões possíveis (tracejada).
@@ -27,7 +27,7 @@ cd app && npm install && npm run dev        # http://localhost:5173
 Sem FreeLLMAPI à mão: `node server/scripts/mock-llm.mjs` (simulador na porta 3001) e
 `TOKEN=<token> node server/scripts/seed-demo.mjs` (mapa de exemplo).
 
-Servidor em Docker: `docker build -t neural-server server && docker run -d -p 8787:8787 -v na-data:/data -e FREELLMAPI_URL=... -e FREELLMAPI_KEY=... neural-server`.
+Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 8787:8787 -v syntra-data:/data -e FREELLMAPI_URL=... -e FREELLMAPI_KEY=... syntra-server`.
 
 ## Como usar
 

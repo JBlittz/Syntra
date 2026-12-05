@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Neural Agents: mapa de agentes de IA (áreas = agentes, pontos = tarefas/habilidades, linhas = dependências),
+Syntra: mapa de agentes de IA (áreas = agentes, pontos = tarefas/habilidades, linhas = dependências),
 com agendamento cron e multi chat. Fala com o FreeLLMAPI (API compatível com OpenAI, `POST /v1/chat/completions`).
 Visão de uso: [README.md](README.md).
 

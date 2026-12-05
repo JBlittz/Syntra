@@ -1,11 +1,12 @@
 import type { Agent, Chat, ChatMessage, Edge, Graph, Run, TaskNode } from "./types";
 
 export type Conn = { url: string; token: string };
-const KEY = "neural-agents.conn";
+const KEY = "syntra.conn";
+const LEGACY_KEY = "neural-agents.conn"; // nome antigo do projeto: mantém conexões já salvas
 
 export function loadConn(): Conn {
   try {
-    const c = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const c = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? "null");
     if (c && typeof c.url === "string" && typeof c.token === "string") return c;
   } catch { /* ignore */ }
   return { url: "http://localhost:8787", token: "" };

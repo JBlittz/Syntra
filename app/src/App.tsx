@@ -74,7 +74,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <b className="brand">◉<span className="lg"> Neural Agents</span></b>
+        <b className="brand">◉<span className="lg"> Syntra</span></b>
         <nav>
           <button className={view === "map" ? "on" : ""} onClick={() => setView("map")}>Mapa</button>
           <button className={view === "chat" ? "on" : ""} onClick={() => setView("chat")}>Multi chat</button>

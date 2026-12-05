@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "na-"));
+const dir = mkdtempSync(join(tmpdir(), "syntra-"));
 const API = "http://127.0.0.1:18787";
 const H = { authorization: "Bearer t0k", "content-type": "application/json" };
 let mock: Server, srv: ChildProcess;

@@ -62,6 +62,31 @@ main { position: relative; flex: 1; min-height: 0; }
 .task.pending { animation: pulse .7s ease-in-out infinite; box-shadow: 0 0 0 5px var(--accent); }
 @keyframes pulse { 50% { transform: scale(1.35); } }
 .task.skill.s-running, .task.skill.pending { animation: none; }
+/* hover das bolhas (só com mouse; em toque não existe hover e ficaria "preso").
+   Usa a propriedade `scale` (não `transform`) para somar com o rotate das habilidades e com o pulso de execução.
+   Entrada 160ms ease-out; saída 130ms (~20% menor). Só scale/opacity são animados. */
+.agent, .task { --enter: 160ms cubic-bezier(.22, 1, .36, 1); --exit: 130ms cubic-bezier(.65, 0, .35, 1); transition: scale var(--exit); }
+.agent::after, .task::after {
+  content: ""; position: absolute; inset: -7px; border-radius: inherit; border: 1.5px solid var(--c);
+  opacity: 0; scale: .85; transition: opacity var(--exit), scale var(--exit); pointer-events: none;
+}
+.agent::after { inset: -8px; }
+@media (hover: hover) and (pointer: fine) {
+  .react-flow__node:hover { z-index: 10 !important; } /* o título completo não fica atrás de outro ponto */
+  .agent:hover { scale: 1.06; transition: scale var(--enter); }
+  .task:hover:not(.pending) { scale: 1.22; transition: scale var(--enter); }
+  .agent:hover::after, .task:hover::after { opacity: .75; scale: 1; transition: opacity var(--enter), scale var(--enter); }
+  .agent:active { scale: .97; transition-duration: 90ms; }
+  .task:active:not(.pending) { scale: .94; transition-duration: 90ms; }
+  .task:hover .label { max-width: 260px; color: #fff; }
+}
+/* enquanto arrasta, o elemento segue o cursor sem animar */
+.react-flow__node.dragging .agent, .react-flow__node.dragging .task { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .agent, .task, .agent::after, .task::after { transition: none !important; }
+  .agent:hover, .task:hover, .agent:active, .task:active { scale: 1 !important; }
+  .agent::after, .task::after { scale: 1; }
+}
 .react-flow__edge.flow path { stroke-dasharray: 6 5; animation: dash .6s linear infinite; }
 @keyframes dash { to { stroke-dashoffset: -11; } }
 

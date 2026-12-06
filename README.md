@@ -1,7 +1,7 @@
 # Syntra
 
 Mapa neural de agentes de IA: cada **área** é um agente (hub), cada **ponto** é uma tarefa ou habilidade,
-e as **linhas** mostram dependências (sólida, com seta) ou conexões possíveis (tracejada).
+e as **linhas** mostram conexões entre agentes, tarefas e habilidades: *chamada* (tracejada: a origem pode chamar o destino) ou *dependência* (sólida: a origem roda antes e alimenta o destino).
 Tem agendamento (cron) e um **multi chat** que envia a mesma mensagem a vários agentes/modelos em colunas.
 Fala com o **FreeLLMAPI** (endpoint compatível com OpenAI: `POST /v1/chat/completions`).
 
@@ -31,10 +31,18 @@ Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 87
 
 ## Como usar
 
-- **+ Agente** cria uma área; toque nele para editar (nome, cor, modelo, instruções) e adicionar **+ Tarefa / + Habilidade**.
-- **⤳ Conectar**: toque no ponto de origem e depois no destino. A origem roda antes e sua saída vira contexto do destino.
-  Toque na linha para trocar entre *Dependência* e *Possível* (só visual) ou remover. Ciclos são recusados.
-- Em cada tarefa: instrução, agendamento (presets ou cron de 5 campos), ▶ Executar, histórico de execuções.
+- **Agente** = cérebro/prompt pai de uma área. Pode chamar outros; não tem cronômetro; suas regras valem para tudo que ele possui.
+- **Habilidade** = corpo + **tag obrigatória** (Chat — padrão —, Imagem, Vídeo, Áudio, Decisão, Search). Se for Chat, escolhe a
+  estratégia: Equilibrado (padrão), Mais inteligente, Mais rápido ou Mais confiável. Sem cronômetro: só roda quando uma tarefa ou agente a chama.
+- **Tarefa** = ponte: mensagem + cronômetro, sem escolha de modelo; chama as habilidades e agentes conectados (em paralelo).
+- **⤳ Conectar**: toque na origem e depois no destino (agentes também). *Chamada*: a origem recebe na mensagem a lista de quem
+  pode chamar, com o formato `<chamar para="Nome">…</chamar>`, e é instruída a delegar e se comunicar; várias chamadas na mesma
+  resposta rodam de forma assíncrona e as respostas voltam para ela (limites: 3 rodadas, 4 níveis, 24 chamadas por execução).
+  *Dependência* (só entre tarefas/habilidades): a origem roda antes e sua saída vira contexto; ciclos são recusados.
+- A tag e a estratégia vão ao FreeLLMAPI em `POST /v1/chat/completions` como `model_type` / `routing_strategy` (corpo) e
+  `x-model-type` / `x-routing-strategy` (cabeçalhos) — ajuste em `server/src/llm.ts` se o seu FreeLLMAPI usar outro formato.
+- Em cada tarefa: mensagem, agendamento (presets ou cron de 5 campos), ▶ Executar, histórico de execuções.
+- **Configurações → Procurar FreeLLMAPI automaticamente**: acha a URL em localhost/portas usuais (e refaz a busca se a URL parar de responder).
 - **Multi chat**: escolha agente e/ou modelo, **+ Coluna** (até 8), envie. Cada coluna mantém sua própria conversa.
 
 ## Desktop / celular (Tauri 2)
@@ -57,7 +65,7 @@ Para "portátil" sem instalar nada, `npm run build` gera `app/dist/` (caminhos r
 
 ## Testes
 
-`cd server && npm test` — 6 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo).
+`cd server && npm test` — 9 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo, habilidades/tags, chamadas entre IAs, busca automática).
 
 ## Branches e releases
 

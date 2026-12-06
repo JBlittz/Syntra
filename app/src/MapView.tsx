@@ -5,9 +5,9 @@ import {
 } from "@xyflow/react";
 import type { Graph, Selection } from "./types";
 
-type AgentData = { label: string; area: string; color: string; count: number; [k: string]: unknown };
+type AgentData = { label: string; area: string; color: string; count: number; pending: boolean; [k: string]: unknown };
 type TaskData = {
-  label: string; kind: "task" | "skill"; status: string; color: string; enabled: boolean;
+  label: string; kind: "task" | "skill"; tag: string; status: string; color: string; enabled: boolean;
   scheduled: boolean; pending: boolean; [k: string]: unknown;
 };
 type AgentRF = Node<AgentData, "agent">;
@@ -25,7 +25,7 @@ const css = (c: string) => ({ "--c": c }) as React.CSSProperties;
 
 function AgentNodeView({ data, selected }: NodeProps<AgentRF>) {
   return (
-    <div className={`agent${selected ? " sel" : ""}`} style={css(data.color)}>
+    <div className={`agent${selected ? " sel" : ""}${data.pending ? " pending" : ""}`} style={css(data.color)}>
       <strong>{data.label}</strong>
       {data.area && <small>{data.area}</small>}
       <em>{data.count}</em>
@@ -38,7 +38,7 @@ function TaskNodeView({ data, selected }: NodeProps<TaskRF>) {
   const cls = ["task", data.kind, `s-${data.status}`, selected && "sel", data.pending && "pending", !data.enabled && "off"]
     .filter(Boolean).join(" ");
   return (
-    <div className={cls} style={css(data.color)} title={data.label}>
+    <div className={cls} style={css(data.color)} title={data.kind === "skill" ? `${data.label} · ${data.tag}` : data.label}>
       {data.scheduled && <i className="clock" aria-hidden>⏱</i>}
       <span className="label">{data.label}</span>
       <Anchors />
@@ -90,13 +90,13 @@ export default function MapView({ graph, selection, connectMode, onSelect, onCon
     const ns: Node[] = [
       ...graph.agents.map<AgentRF>((a) => ({
         id: `a:${a.id}`, type: "agent", position: pos.current.get(`a:${a.id}`) ?? { x: a.x, y: a.y },
-        data: { label: a.name, area: a.area, color: a.color, count: counts.get(a.id) ?? 0 },
+        data: { label: a.name, area: a.area, color: a.color, count: counts.get(a.id) ?? 0, pending: pending === a.id },
         selected: sel("agent", a.id), zIndex: 1,
       })),
       ...graph.nodes.map<TaskRF>((n) => ({
         id: `n:${n.id}`, type: "task", position: pos.current.get(`n:${n.id}`) ?? { x: n.x, y: n.y },
         data: {
-          label: n.title, kind: n.kind, status: n.last_status ?? "idle", color: agentColor.get(n.agent_id) ?? "#6ee7ff",
+          label: n.title, kind: n.kind, tag: n.tag, status: n.last_status ?? "idle", color: agentColor.get(n.agent_id) ?? "#6ee7ff",
           enabled: !!n.enabled, scheduled: !!n.schedule && !!n.enabled, pending: pending === n.id,
         },
         selected: sel("node", n.id), zIndex: 2,
@@ -104,6 +104,8 @@ export default function MapView({ graph, selection, connectMode, onSelect, onCon
     ];
 
     const status = new Map(graph.nodes.map((n) => [n.id, n.last_status]));
+    const agentIds = new Set(graph.agents.map((a) => a.id));
+    const rf = (id: string) => (agentIds.has(id) ? `a:${id}` : `n:${id}`);
     const es: RFEdge[] = [
       ...graph.nodes.map<RFEdge>((n) => ({
         id: `m:${n.id}`, source: `a:${n.agent_id}`, target: `n:${n.id}`, type: "floating", selectable: false, focusable: false,
@@ -114,7 +116,7 @@ export default function MapView({ graph, selection, connectMode, onSelect, onCon
         const live = dep && (status.get(e.source) === "running" || status.get(e.target) === "running");
         const picked = selection?.type === "edge" && selection.id === e.id;
         return {
-          id: `e:${e.id}`, source: `n:${e.source}`, target: `n:${e.target}`, type: "floating",
+          id: `e:${e.id}`, source: rf(e.source), target: rf(e.target), type: "floating",
           className: live ? "flow" : undefined,
           markerEnd: { type: MarkerType.ArrowClosed, color: dep ? "#7dd3fc" : "#a78bfa", width: 16, height: 16 },
           style: dep
@@ -150,14 +152,13 @@ export default function MapView({ graph, selection, connectMode, onSelect, onCon
       proOptions={{ hideAttribution: true }}
       onNodeClick={(_, node) => {
         const id = node.id.slice(2);
-        if (node.type === "agent") return onSelect({ type: "agent", id });
         if (connectMode) {
           if (!pending) return setPending(id);
           if (pending === id) return setPending(null);
           onConnect(pending, id);
           return setPending(null);
         }
-        onSelect({ type: "node", id });
+        onSelect({ type: node.type === "agent" ? "agent" : "node", id });
       }}
       onEdgeClick={(_, edge) => { if (edge.id.startsWith("e:")) onSelect({ type: "edge", id: edge.id.slice(2) }); }}
       onPaneClick={() => { setPending(null); onSelect(null); }}

@@ -2,11 +2,14 @@ export type Agent = {
   id: string; name: string; area: string; color: string;
   system_prompt: string; model: string; x: number; y: number;
 };
+export type Tag = "chat" | "image" | "video" | "audio" | "decision" | "search";
+export type Tier = "balanced" | "smartest" | "fastest" | "reliable";
 export type TaskNode = {
   id: string; agent_id: string; title: string; kind: "task" | "skill";
-  prompt: string; schedule: string | null; enabled: number; x: number; y: number;
+  prompt: string; tag: Tag; tier: Tier; schedule: string | null; enabled: number; x: number; y: number;
   last_status: "running" | "ok" | "error" | null; last_finished: number | null;
 };
+/** source/target podem ser id de agente ou de ponto (tarefa/habilidade). */
 export type Edge = { id: string; source: string; target: string; kind: "dependency" | "possible" };
 export type Graph = { agents: Agent[]; nodes: TaskNode[]; edges: Edge[] };
 export type Run = {

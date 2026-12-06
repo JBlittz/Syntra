@@ -32,6 +32,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
+export type LlmSettings = { baseUrl: string; hasKey: boolean; defaultModel: string; autoDiscover: boolean };
+
 export const api = {
   graph: () => req<Graph>("GET", "/api/graph"),
   addAgent: (b: Partial<Agent>) => req<Agent>("POST", "/api/agents", b),
@@ -42,12 +44,13 @@ export const api = {
   delNode: (id: string) => req("DELETE", `/api/nodes/${id}`),
   runNode: (id: string) => req("POST", `/api/nodes/${id}/run`),
   runs: (id: string) => req<Run[]>("GET", `/api/nodes/${id}/runs`),
-  addEdge: (source: string, target: string, kind: Edge["kind"] = "dependency") => req<Edge>("POST", "/api/edges", { source, target, kind }),
+  addEdge: (source: string, target: string, kind: Edge["kind"] = "possible") => req<Edge>("POST", "/api/edges", { source, target, kind }),
   patchEdge: (id: string, kind: Edge["kind"]) => req<Edge>("PATCH", `/api/edges/${id}`, { kind }),
   delEdge: (id: string) => req("DELETE", `/api/edges/${id}`),
-  settings: () => req<{ baseUrl: string; hasKey: boolean; defaultModel: string }>("GET", "/api/settings"),
-  putSettings: (b: { baseUrl?: string; apiKey?: string; defaultModel?: string }) =>
-    req<{ baseUrl: string; hasKey: boolean; defaultModel: string }>("PUT", "/api/settings", b),
+  settings: () => req<LlmSettings>("GET", "/api/settings"),
+  putSettings: (b: { baseUrl?: string; apiKey?: string; defaultModel?: string; autoDiscover?: boolean }) =>
+    req<LlmSettings>("PUT", "/api/settings", b),
+  discoverLlm: () => req<LlmSettings & { found: string | null }>("POST", "/api/settings/discover"),
   models: () => req<{ models: string[] }>("GET", "/api/models"),
   chats: () => req<Chat[]>("GET", "/api/chats"),
   addChat: (title: string) => req<Chat>("POST", "/api/chats", { title }),

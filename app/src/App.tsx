@@ -64,7 +64,7 @@ export default function App() {
   };
 
   const connectNodes = async (source: string, target: string) => {
-    try { await api.addEdge(source, target, "dependency"); await reload(); } catch (e) { fail(e); }
+    try { await api.addEdge(source, target, "possible"); await reload(); } catch (e) { fail(e); }
   };
 
   const move = (type: "agent" | "node", id: string, x: number, y: number) => {
@@ -82,7 +82,7 @@ export default function App() {
         {view === "map" && (
           <div className="tools">
             <button onClick={addAgent}>+ Agente</button>
-            <button className={connect ? "on" : ""} onClick={() => setConnect(!connect)} title="Toque em dois pontos para ligar" aria-label="Conectar">⤳<span className="lg"> Conectar</span></button>
+            <button className={connect ? "on" : ""} onClick={() => setConnect(!connect)} title="Toque em dois pontos ou agentes para ligar" aria-label="Conectar">⤳<span className="lg"> Conectar</span></button>
           </div>
         )}
         <button className="gear" onClick={() => setSettings(true)} aria-label="Configurações">⚙</button>
@@ -93,7 +93,7 @@ export default function App() {
           <>
             <MapView graph={graph} selection={sel} connectMode={connect} onSelect={setSel} onConnect={connectNodes} onMove={move} />
             {graph.agents.length === 0 && <div className="empty">Comece criando um agente (uma área): <b>+ Agente</b></div>}
-            {connect && <div className="hint">Modo conectar: toque no ponto de origem e depois no destino (origem roda antes).</div>}
+            {connect && <div className="hint">Modo conectar: toque na origem e depois no destino (agente, tarefa ou habilidade). A origem passa a poder chamar o destino.</div>}
             {sel && <Editor selection={sel} graph={graph} models={models} reload={reload} fail={fail} select={setSel} onClose={() => setSel(null)} newPos={newPos} />}
           </>
         ) : (

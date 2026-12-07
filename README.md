@@ -41,7 +41,8 @@ Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 87
   *Dependência* (só entre tarefas/habilidades): a origem roda antes e sua saída vira contexto; ciclos são recusados.
 - A tag e a estratégia vão ao FreeLLMAPI em `POST /v1/chat/completions` como `model_type` / `routing_strategy` (corpo) e
   `x-model-type` / `x-routing-strategy` (cabeçalhos) — ajuste em `server/src/llm.ts` se o seu FreeLLMAPI usar outro formato.
-- Em cada tarefa: mensagem, agendamento (presets ou cron de 5 campos), ▶ Executar, histórico de execuções.
+- Em cada tarefa: mensagem, **lista de horários** (▶ Executar e histórico também). Cada horário tem a própria repetição
+  (Diário, Semanal com dias da semana, Mensal com dia, Anual com dia e mês) e a própria hora/minuto, escolhidos por marcadores clicáveis.
 - **Configurações → Procurar FreeLLMAPI automaticamente**: acha a URL em localhost/portas usuais (e refaz a busca se a URL parar de responder).
 - **Multi chat**: escolha agente e/ou modelo, **+ Coluna** (até 8), envie. Cada coluna mantém sua própria conversa.
 
@@ -65,7 +66,7 @@ Para "portátil" sem instalar nada, `npm run build` gera `app/dist/` (caminhos r
 
 ## Testes
 
-`cd server && npm test` — 9 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo, habilidades/tags, chamadas entre IAs, busca automática).
+`cd server && npm test` — 10 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo, habilidades/tags, chamadas entre IAs, busca automática).
 
 ## Branches e releases
 

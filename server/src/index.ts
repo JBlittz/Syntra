@@ -6,6 +6,7 @@ import { db, setSetting } from "./db.js";
 import { complete, discoverLlm, listModels, llmConfig, llmSlot, TAGS, TIERS, type ChatMsg, type Tag, type Tier } from "./llm.js";
 import { chatAsAgent, isRunning, runNode, pruneRuns } from "./runner.js";
 import { isValidCron, reschedule, startScheduler, unschedule } from "./scheduler.js";
+import { parseSchedules, readSchedules, type ScheduleItem } from "./schedule.js";
 
 // ---------- auth token ----------
 const TOKEN_FILE = process.env.TOKEN_FILE ?? "./data/token.txt";
@@ -72,13 +73,13 @@ app.get("/api/health", async () => ({ ok: true }));
 // ---------- graph ----------
 app.get("/api/graph", async () => {
   const agents = db.prepare("SELECT * FROM agents").all();
-  const nodes = db
+  const nodes = (db
     .prepare(
       `SELECT n.*, (SELECT status FROM runs r WHERE r.node_id=n.id ORDER BY started_at DESC LIMIT 1) AS last_status,
               (SELECT finished_at FROM runs r WHERE r.node_id=n.id ORDER BY started_at DESC LIMIT 1) AS last_finished
        FROM nodes n`,
     )
-    .all();
+    .all() as any[]).map(nodeOut);
   const edges = db.prepare("SELECT * FROM edges").all();
   return { agents, nodes, edges };
 });
@@ -125,6 +126,23 @@ app.delete("/api/agents/:id", async (req) => {
 });
 
 // ---------- nodes (tasks / skills) ----------
+/** Linha do banco -> JSON da API (horários como lista; o cron antigo some). */
+function nodeOut(row: any) {
+  const { schedule: _legacy, schedules, ...rest } = row;
+  return { ...rest, schedules: readSchedules(schedules) };
+}
+const getNode = (id: string) => nodeOut(db.prepare("SELECT * FROM nodes WHERE id=?").get(id));
+
+/** Aceita `schedules` (lista) ou, por compatibilidade, `schedule` (um cron). undefined = não mexer. */
+function scheduleInput(b: Record<string, unknown>): ScheduleItem[] | undefined {
+  if (b.schedules !== undefined) {
+    try { return parseSchedules(b.schedules); } catch (e) { throw bad(e instanceof Error ? e.message : String(e)); }
+  }
+  const s = b.schedule !== undefined ? parseSchedule(b.schedule) : undefined;
+  if (s === undefined) return undefined;
+  return s === null ? [] : [{ repeat: "custom", hour: 0, minute: 0, cron: s }];
+}
+
 function parseSchedule(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
   const s = str(v, "schedule", 100);
@@ -139,10 +157,6 @@ function modelChoice(kind: string, tagIn: unknown, tierIn: unknown, cur?: { tag:
   const tier = tierIn === undefined ? cur?.tier ?? "balanced" : (TIERS as readonly unknown[]).includes(tierIn) ? (tierIn as Tier) : (() => { throw bad(`tier inválido (use: ${TIERS.join(", ")})`); })();
   return { tag, tier: tag === "chat" ? tier : "balanced" };
 }
-function skillNoSchedule(v: unknown): null {
-  if (v !== null && v !== undefined && v !== "") throw bad("Habilidades não têm agendamento; só tarefas");
-  return null;
-}
 
 app.post("/api/nodes", async (req) => {
   const b = obj(req.body);
@@ -150,14 +164,16 @@ app.post("/api/nodes", async (req) => {
   if (!db.prepare("SELECT 1 FROM agents WHERE id=?").get(agentId)) throw bad("agent_id inexistente");
   const kind = b.kind === "skill" ? "skill" : "task";
   const { tag, tier } = modelChoice(kind, b.tag, b.tier);
+  const newSchedules = scheduleInput(b) ?? [];
+  if (kind === "skill" && newSchedules.length) throw bad("Habilidades não têm agendamento; só tarefas");
   const id = randomUUID();
-  db.prepare("INSERT INTO nodes(id,agent_id,title,kind,prompt,tag,tier,schedule,enabled,x,y) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO nodes(id,agent_id,title,kind,prompt,tag,tier,schedules,enabled,x,y) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
     id, agentId, str(b.title, "title", 200), kind, str(b.prompt, "prompt", 20_000, false), tag, tier,
-    kind === "skill" ? skillNoSchedule(b.schedule) : parseSchedule(b.schedule),
+    JSON.stringify(newSchedules),
     b.enabled === false ? 0 : 1, typeof b.x === "number" ? b.x : 0, typeof b.y === "number" ? b.y : 0,
   );
   reschedule(id);
-  return db.prepare("SELECT * FROM nodes WHERE id=?").get(id);
+  return getNode(id);
 });
 
 app.patch("/api/nodes/:id", async (req) => {
@@ -174,22 +190,22 @@ app.patch("/api/nodes/:id", async (req) => {
     title: b.title !== undefined ? str(b.title, "title", 200) : cur.title,
     kind: b.kind !== undefined ? (b.kind === "skill" ? "skill" : "task") : cur.kind,
     prompt: b.prompt !== undefined ? str(b.prompt, "prompt", 20_000, false) : cur.prompt,
-    schedule: b.schedule !== undefined ? parseSchedule(b.schedule) : cur.schedule,
+    schedules: scheduleInput(b) ?? readSchedules(cur.schedules),
     enabled: b.enabled !== undefined ? (b.enabled ? 1 : 0) : cur.enabled,
     x: b.x !== undefined ? num(b.x, "x") : cur.x,
     y: b.y !== undefined ? num(b.y, "y") : cur.y,
   };
   if (next.kind === "skill") {
     // virou habilidade: perde o cronômetro; só recusa se mandaram um agendamento junto
-    if (b.schedule !== undefined) skillNoSchedule(b.schedule);
-    next.schedule = null;
+    if (scheduleInput(b)?.length) throw bad("Habilidades não têm agendamento; só tarefas");
+    next.schedules = [];
   }
   const { tag, tier } = modelChoice(next.kind, b.tag, b.tier, cur);
-  db.prepare("UPDATE nodes SET agent_id=?,title=?,kind=?,prompt=?,tag=?,tier=?,schedule=?,enabled=?,x=?,y=? WHERE id=?").run(
-    agentId, next.title, next.kind, next.prompt, tag, tier, next.schedule, next.enabled, next.x, next.y, id,
+  db.prepare("UPDATE nodes SET agent_id=?,title=?,kind=?,prompt=?,tag=?,tier=?,schedules=?,enabled=?,x=?,y=? WHERE id=?").run(
+    agentId, next.title, next.kind, next.prompt, tag, tier, JSON.stringify(next.schedules), next.enabled, next.x, next.y, id,
   );
   reschedule(id);
-  return db.prepare("SELECT * FROM nodes WHERE id=?").get(id);
+  return getNode(id);
 });
 
 app.delete("/api/nodes/:id", async (req) => {

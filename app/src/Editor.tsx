@@ -1,15 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import type { Agent, Graph, Run, Selection, Tag, TaskNode, Tier } from "./types";
+import type { Agent, Graph, Run, ScheduleItem, Selection, Tag, TaskNode, Tier } from "./types";
+import SchedulePicker from "./SchedulePicker";
 
-const PRESETS: [string, string][] = [
-  ["Sem agendamento", ""],
-  ["Toda hora", "0 * * * *"],
-  ["Todo dia às 9h", "0 9 * * *"],
-  ["Dias úteis às 9h", "0 9 * * 1-5"],
-  ["Segunda às 9h", "0 9 * * 1"],
-  ["Dia 1 do mês às 9h", "0 9 1 * *"],
-];
 const TAGS: [Tag, string][] = [["chat", "Chat"], ["image", "Imagem"], ["video", "Vídeo"], ["audio", "Áudio"], ["decision", "Decisão"], ["search", "Search"]];
 const TIERS: [Tier, string][] = [["balanced", "Equilibrado"], ["smartest", "Mais inteligente"], ["fastest", "Mais rápido"], ["reliable", "Mais confiável"]];
 const nameOf = (g: Graph, id: string) => g.agents.find((a) => a.id === id)?.name ?? g.nodes.find((n) => n.id === id)?.title ?? "?";
@@ -92,7 +85,7 @@ function AgentForm({ agent, models, reload, fail, select, graph, newPos }: Commo
 }
 
 function NodeForm({ node, graph, models, reload, fail, select }: Common & { node: TaskNode }) {
-  const init = { title: node.title, prompt: node.prompt, kind: node.kind, agent_id: node.agent_id, schedule: node.schedule ?? "", enabled: !!node.enabled, tag: node.tag ?? "chat", tier: node.tier ?? "balanced" };
+  const init = { title: node.title, prompt: node.prompt, kind: node.kind, agent_id: node.agent_id, schedules: node.schedules as ScheduleItem[], enabled: !!node.enabled, tag: node.tag ?? "chat", tier: node.tier ?? "balanced" };
   const [d, setD] = useState(init);
   const [runs, setRuns] = useState<Run[]>([]);
   const dirty = JSON.stringify(d) !== JSON.stringify(init);
@@ -146,21 +139,14 @@ function NodeForm({ node, graph, models, reload, fail, select }: Common & { node
         </>
       ) : (
         <>
-      <div className="row">
-        <label className="grow">Agendamento
-          <select value={PRESETS.some(([, v]) => v === d.schedule) ? d.schedule : "custom"} onChange={(e) => e.target.value !== "custom" && setD({ ...d, schedule: e.target.value })}>
-            {PRESETS.map(([l, v]) => <option key={l} value={v}>{l}</option>)}
-            <option value="custom">Personalizado (cron)</option>
-          </select>
-        </label>
-        <label className="grow">Cron<input value={d.schedule} onChange={(e) => setD({ ...d, schedule: e.target.value })} placeholder="m h dia mês dia-sem" /></label>
-      </div>
+      <h3>Horários</h3>
+      <SchedulePicker items={d.schedules} onChange={(schedules) => setD({ ...d, schedules })} />
       <label className="check"><input type="checkbox" checked={d.enabled} onChange={(e) => setD({ ...d, enabled: e.target.checked })} /> Agendamento ativo</label>
       <p className="muted">Tarefas são pontes: não escolhem modelo, chamam as habilidades e agentes conectados.</p>
         </>
       )}
       <div className="row">
-        <button className="primary" disabled={!dirty || !d.title.trim()} onClick={() => api.patchNode(node.id, { ...d, schedule: skill ? null : d.schedule.trim() || null, enabled: d.enabled ? 1 : 0 }).then(reload).catch(fail)}>Salvar</button>
+        <button className="primary" disabled={!dirty || !d.title.trim()} onClick={() => api.patchNode(node.id, { ...d, schedules: skill ? [] : d.schedules, enabled: d.enabled ? 1 : 0 }).then(reload).catch(fail)}>Salvar</button>
         {!skill && <button disabled={busy || dirty} title={dirty ? "Salve antes de executar" : ""} onClick={() => api.runNode(node.id).then(() => api.runs(node.id).then(setRuns)).then(reload).catch(fail)}>{busy ? "Executando…" : "▶ Executar"}</button>}
       </div>
 

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   tag TEXT NOT NULL DEFAULT 'chat',
   tier TEXT NOT NULL DEFAULT 'balanced',
   schedule TEXT,
+  schedules TEXT NOT NULL DEFAULT '[]',
   enabled INTEGER NOT NULL DEFAULT 1,
   x REAL NOT NULL DEFAULT 0,
   y REAL NOT NULL DEFAULT 0
@@ -97,8 +98,15 @@ if (/REFERENCES\s+nodes/i.test(edgesSql)) {
 const nodeCols = (db.prepare("PRAGMA table_info(nodes)").all() as { name: string }[]).map((c) => c.name);
 if (!nodeCols.includes("tag")) db.exec("ALTER TABLE nodes ADD COLUMN tag TEXT NOT NULL DEFAULT 'chat'");
 if (!nodeCols.includes("tier")) db.exec("ALTER TABLE nodes ADD COLUMN tier TEXT NOT NULL DEFAULT 'balanced'");
+if (!nodeCols.includes("schedules")) db.exec("ALTER TABLE nodes ADD COLUMN schedules TEXT NOT NULL DEFAULT '[]'");
+// cron único antigo -> lista de horários (item "custom")
+for (const r of db.prepare("SELECT id, schedule FROM nodes WHERE schedule IS NOT NULL").all() as { id: string; schedule: string }[]) {
+  db.prepare("UPDATE nodes SET schedules=?, schedule=NULL WHERE id=?").run(
+    JSON.stringify([{ repeat: "custom", hour: 0, minute: 0, cron: r.schedule }]), r.id,
+  );
+}
 // Habilidades não têm cronômetro.
-db.exec("UPDATE nodes SET schedule=NULL WHERE kind='skill' AND schedule IS NOT NULL");
+db.exec("UPDATE nodes SET schedules='[]' WHERE kind='skill'");
 
 // A run left as 'running' by a previous process can never finish: mark it.
 db.prepare(

@@ -2,11 +2,14 @@ export type Agent = {
   id: string; name: string; area: string; color: string;
   system_prompt: string; model: string; x: number; y: number;
 };
+export type Repeat = "daily" | "weekly" | "monthly" | "yearly" | "custom";
+/** Um horário da tarefa, com repetição própria. days: 0=domingo..6=sábado. */
+export type ScheduleItem = { repeat: Repeat; hour: number; minute: number; days?: number[]; day?: number; month?: number; cron?: string };
 export type Tag = "chat" | "image" | "video" | "audio" | "decision" | "search";
 export type Tier = "balanced" | "smartest" | "fastest" | "reliable";
 export type TaskNode = {
   id: string; agent_id: string; title: string; kind: "task" | "skill";
-  prompt: string; tag: Tag; tier: Tier; schedule: string | null; enabled: number; x: number; y: number;
+  prompt: string; tag: Tag; tier: Tier; schedules: ScheduleItem[]; enabled: number; x: number; y: number;
   last_status: "running" | "ok" | "error" | null; last_finished: number | null;
 };
 /** source/target podem ser id de agente ou de ponto (tarefa/habilidade). */

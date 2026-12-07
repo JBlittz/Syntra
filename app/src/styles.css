@@ -138,3 +138,21 @@ main { position: relative; flex: 1; min-height: 0; }
 .anchor { position: absolute; top: 50% !important; left: 50% !important; width: 1px; height: 1px; min-width: 0; min-height: 0; opacity: 0; pointer-events: none; border: 0; transform: none; }
 @media (max-width: 560px) { .lg { display: none; } .top { gap: 6px; padding: 6px 8px; } .top button { padding: 6px 10px; } }
 @media (max-width: 799px) { .panel { max-height: 50%; } }
+
+/* seletor de horários */
+.sched { display: grid; gap: 6px; margin: 6px 0; }
+.sched-item { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: #0a1120; }
+.sched-item > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); font-size: 13px; }
+.sched-item[open] > summary { margin-bottom: 8px; }
+.sched .mini { min-height: 26px; padding: 0 8px; }
+.sched .lbl { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1; border: 0; border-radius: 0; min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.chips.hours, .chips.days, .chips.minutes { margin-top: 0; }
+.chip { min-height: 30px; min-width: 34px; padding: 2px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chips.hours .chip { flex: 0 0 calc((100% - 5 * 4px) / 6); }
+.chips.days .chip { flex: 0 0 calc((100% - 6 * 4px) / 7); min-width: 0; }
+.chips.minutes .chip { flex: 0 0 calc((100% - 5 * 4px) / 6); }
+.chips input.fine { width: 100%; margin-top: 4px; }
+.chip.on, .seg button.on { background: var(--accent); color: #031018; border-color: var(--accent); font-weight: 600; }

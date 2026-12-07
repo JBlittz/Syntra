@@ -26,7 +26,8 @@ before(async () => {
       if (req.headers.authorization !== "Bearer fk") { res.writeHead(401).end("{}"); return; }
       if (req.url === "/v1/models") { res.end(JSON.stringify({ data: [{ id: "m1" }] })); return; }
       const body = JSON.parse(data);
-      seen.push({ ...body, _h: req.headers });
+      seen.push({ ...body, _h: req.headers, _url: req.url });
+      if (req.url !== "/v1/chat/completions") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ data: [{ url: "http://x/" + req.url }] })); return; }
       const last = body.messages.at(-1).content as string;
       const call = /@@CALL:([^@]+)@@/.exec(last);
       if (call) { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ choices: [{ message: { content: `vou chamar <chamar para="${call[1]}">ping</chamar>` } }] })); return; }
@@ -133,9 +134,10 @@ test("skills: tag/tier validation, no schedule, never run alone, request carries
   assert.equal(runs[0].status, "ok");
   assert.match(runs[0].output, /### Rápida/); assert.match(runs[0].output, /### Img/);
   const fast = seen.find((s) => s._h["x-routing-strategy"] === "fastest");
-  assert.ok(fast, "chat skill sends routing strategy"); assert.equal(fast.model_type, "chat"); assert.equal(fast.routing_strategy, "fastest");
-  const im = seen.find((s) => s._h["x-model-type"] === "image");
-  assert.ok(im); assert.equal(im.routing_strategy, undefined);
+  assert.ok(fast, "chat skill sends routing strategy"); assert.equal(fast._url, "/v1/chat/completions"); assert.equal(fast.routing_strategy, "fastest");
+  const im = seen.find((s) => s._url === "/v1/images/generations");
+  assert.ok(im, "image skill uses its own route"); assert.equal(im.routing_strategy, undefined); assert.match(im.prompt, /desenhe/);
+  assert.match(runs[0].output, /\/v1\/images\/generations/);
   assert.match(fast.messages.at(-1).content, /Ponha|ponha/);
 });
 
@@ -171,4 +173,30 @@ test("auto-discovery finds the configured FreeLLMAPI and the toggle persists", a
   assert.equal((await j("GET", "/api/settings")).body.autoDiscover, true);
   assert.equal((await j("PUT", "/api/settings", { autoDiscover: false })).body.autoDiscover, false);
   assert.equal((await j("PUT", "/api/settings", { autoDiscover: true })).body.autoDiscover, true);
+});
+
+test("schedule list: daily/weekly/monthly/yearly items, each with its own time", async () => {
+  const { toCron, parseSchedules } = await import("./schedule.js");
+  const items = parseSchedules([
+    { repeat: "daily", hour: 9, minute: 5 },
+    { repeat: "weekly", hour: 18, minute: 30, days: [5, 1, 1] },
+    { repeat: "monthly", hour: 8, minute: 0, day: 15 },
+    { repeat: "yearly", hour: 0, minute: 0, day: 25, month: 12 },
+  ]);
+  assert.deepEqual(items.map(toCron), ["5 9 * * *", "30 18 * * 1,5", "0 8 15 * *", "0 0 25 12 *"]);
+  const a = (await j("GET", "/api/graph")).body.agents[0];
+  const t = await j("POST", "/api/nodes", { agent_id: a.id, title: "Agenda", schedules: items });
+  assert.equal(t.status, 200);
+  assert.equal(t.body.schedules.length, 4);
+  assert.equal(t.body.schedule, undefined);
+  const bad1 = (b: unknown) => j("PATCH", `/api/nodes/${t.body.id}`, { schedules: b });
+  assert.equal((await bad1([{ repeat: "weekly", hour: 9, minute: 0, days: [] }])).status, 400);
+  assert.equal((await bad1([{ repeat: "daily", hour: 24, minute: 0 }])).status, 400);
+  assert.equal((await bad1([{ repeat: "hourly", hour: 1, minute: 0 }])).status, 400);
+  assert.equal((await bad1([])).body.schedules.length, 0);
+  const sk = (await j("POST", "/api/nodes", { agent_id: a.id, title: "Hab", kind: "skill" })).body;
+  assert.equal((await j("PATCH", `/api/nodes/${sk.id}`, { schedules: [{ repeat: "daily", hour: 9, minute: 0 }] })).status, 400);
+  // legacy single cron still accepted and exposed as a list
+  const old = (await j("POST", "/api/nodes", { agent_id: a.id, title: "Legado", schedule: "0 9 * * 1-5" })).body;
+  assert.deepEqual(old.schedules.map((s: any) => s.cron), ["0 9 * * 1-5"]);
 });

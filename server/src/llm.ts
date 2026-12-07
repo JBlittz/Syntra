@@ -18,12 +18,35 @@ export function llmConfig() {
 
 const MAX_OUTPUT = 100_000;
 
+/** Rota do FreeLLMAPI para cada tag. */
+export const ROUTES: Record<Tag, string> = {
+  chat: "/v1/chat/completions",
+  image: "/v1/images/generations",
+  video: "/v1/videos/generations",
+  audio: "/v1/audio/speech",
+  decision: "/v1/decisions",
+  search: "/v1/search",
+};
+
+/** Corpo de cada rota: chat usa messages; as demais recebem o texto (regras + pedido) como prompt/input/query. */
+function bodyFor(tag: Tag, model: string, messages: ChatMsg[], tier?: Tier): Record<string, unknown> {
+  const text = messages.filter((m) => m.role !== "assistant").map((m) => m.content).join("\n\n");
+  switch (tag) {
+    case "chat": return { model, messages, stream: false, ...(tier ? { routing_strategy: tier } : {}) };
+    case "image": return { model, prompt: text, n: 1 };
+    case "video": return { model, prompt: text };
+    case "audio": return { model, input: text };
+    case "decision": return { model, input: text, messages };
+    case "search": return { model, query: messages.filter((m) => m.role === "user").at(-1)?.content ?? text };
+  }
+}
+
 export type CompleteOpts = { tag?: Tag; tier?: Tier; timeoutMs?: number };
 
 /**
  * OpenAI-compatible chat completion (the FreeLLMAPI proxy exposes this shape).
- * `tag` e `tier` escolhem o tipo de modelo e a estratégia de roteamento: vão no corpo
- * (`model_type`, `routing_strategy`) e em cabeçalhos (`x-model-type`, `x-routing-strategy`).
+ * `tag` escolhe a rota (ROUTES) e o formato do corpo; no chat, `tier` vai como `routing_strategy`
+ * (corpo e cabeçalho `x-routing-strategy`).
  */
 export async function complete(model: string, messages: ChatMsg[], opts: CompleteOpts = {}): Promise<string> {
   const { apiKey, autoDiscover } = llmConfig();
@@ -31,12 +54,12 @@ export async function complete(model: string, messages: ChatMsg[], opts: Complet
   const tag = opts.tag ?? "chat";
   const tier = tag === "chat" ? opts.tier ?? "balanced" : undefined;
   const send = async (baseUrl: string) => {
-    const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${apiKey}`, "x-model-type": tag };
+    const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
     if (tier) headers["x-routing-strategy"] = tier;
-    return fetch(`${baseUrl}/v1/chat/completions`, {
+    return fetch(`${baseUrl}${ROUTES[tag]}`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ model, messages, stream: false, model_type: tag, ...(tier ? { routing_strategy: tier } : {}) }),
+      body: JSON.stringify(bodyFor(tag, model, messages, tier)),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
     });
   };
@@ -49,6 +72,10 @@ export async function complete(model: string, messages: ChatMsg[], opts: Complet
     if (!found) throw new Error(`Não consegui falar com o FreeLLMAPI (${llmConfig().baseUrl}).`);
     res = await send(found);
   }
+  if (res.ok && /^(audio|video|image)\//i.test(res.headers.get("content-type") ?? "")) {
+    const bytes = (await res.arrayBuffer()).byteLength; // mídia binária: só registra que foi gerada
+    return `(${tag} gerado: ${res.headers.get("content-type")}, ${bytes} bytes)`;
+  }
   const text = await res.text();
   if (!res.ok) throw new Error(`FreeLLMAPI HTTP ${res.status}: ${text.slice(0, 300)}`);
   let data: any;
@@ -58,8 +85,9 @@ export async function complete(model: string, messages: ChatMsg[], opts: Complet
     throw new Error("Resposta inválida do FreeLLMAPI (não é JSON).");
   }
   let out = data?.choices?.[0]?.message?.content;
-  // imagem/vídeo/áudio podem devolver um link em vez de texto
-  if (typeof out !== "string") out = data?.data?.[0]?.url ?? data?.url;
+  // imagem/vídeo/áudio/decisão/search: link, texto ou JSON da resposta
+  if (typeof out !== "string") out = data?.data?.[0]?.url ?? data?.url ?? data?.output_text ?? data?.decision ?? data?.text;
+  if (typeof out !== "string" && tag !== "chat" && data) out = JSON.stringify(data?.results ?? data?.data ?? data);
   if (typeof out !== "string") throw new Error("Resposta do FreeLLMAPI sem choices[0].message.content.");
   return out.slice(0, MAX_OUTPUT);
 }

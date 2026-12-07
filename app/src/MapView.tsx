@@ -97,7 +97,7 @@ export default function MapView({ graph, selection, connectMode, onSelect, onCon
         id: `n:${n.id}`, type: "task", position: pos.current.get(`n:${n.id}`) ?? { x: n.x, y: n.y },
         data: {
           label: n.title, kind: n.kind, tag: n.tag, status: n.last_status ?? "idle", color: agentColor.get(n.agent_id) ?? "#6ee7ff",
-          enabled: !!n.enabled, scheduled: !!n.schedule && !!n.enabled, pending: pending === n.id,
+          enabled: !!n.enabled, scheduled: n.schedules.length > 0 && !!n.enabled, pending: pending === n.id,
         },
         selected: sel("node", n.id), zIndex: 2,
       })),

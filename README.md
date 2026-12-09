@@ -10,21 +10,34 @@ app/      React + Vite + @xyflow/react (mapa)  +  src-tauri/ (shell desktop/mobi
 server/   Node 22 + Fastify + SQLite (node:sqlite) + node-cron
 ```
 
-O servidor guarda os dados, roda os agendamentos e guarda a chave do FreeLLMAPI. O app (desktop ou celular) só se conecta a ele.
+O servidor guarda os dados, roda os agendamentos e guarda a chave da sua API de LLM. O app (desktop ou celular) só se conecta a ele.
+
+## Traga a sua própria API
+
+O Syntra **não inclui nenhuma API, chave, modelo ou servidor de IA**, nem aponta para serviços de terceiros ou do autor.
+Para usar, cada pessoa precisa ter a **própria** API compatível com OpenAI (por exemplo, um FreeLLMAPI que você mesmo rode)
+e informar a URL e a chave dela:
+
+- no app, em **⚙ Configurações → Sua API de LLM**; ou
+- no servidor, pelas variáveis `FREELLMAPI_URL` e `FREELLMAPI_KEY` (veja `server/.env.example`).
+
+Sem isso, agentes, tarefas e o multi chat retornam o erro "Configure a URL/chave da sua API de LLM". Seus dados, sua chave
+e seu token ficam só no seu servidor (`data/`, fora do git).
 
 ## Rodar
 
 ```bash
 # 1) servidor (precisa de Node 22; testado na 22.23)
 cd server && npm install
-FREELLMAPI_URL=http://localhost:3001 FREELLMAPI_KEY=sua-chave npm start
+FREELLMAPI_URL=<url-da-sua-api> FREELLMAPI_KEY=<sua-chave> npm start   # ou configure depois no app (⚙)
 # imprime o "Token de acesso" — cole no app em ⚙
 
 # 2) app no navegador (dev)
 cd app && npm install && npm run dev        # http://localhost:5173
 ```
 
-Sem FreeLLMAPI à mão: `node server/scripts/mock-llm.mjs` (simulador na porta 3001) e
+Sem API à mão (só para testar a interface): `node server/scripts/mock-llm.mjs` (simulador local na porta 3001, respostas falsas;
+use `http://localhost:3001` como URL e qualquer texto como chave) e
 `TOKEN=<token> node server/scripts/seed-demo.mjs` (mapa de exemplo).
 
 Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 8787:8787 -v syntra-data:/data -e FREELLMAPI_URL=... -e FREELLMAPI_KEY=... syntra-server`.
@@ -43,7 +56,8 @@ Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 87
   `x-model-type` / `x-routing-strategy` (cabeçalhos) — ajuste em `server/src/llm.ts` se o seu FreeLLMAPI usar outro formato.
 - Em cada tarefa: mensagem, **lista de horários** (▶ Executar e histórico também). Cada horário tem a própria repetição
   (Diário, Semanal com dias da semana, Mensal com dia, Anual com dia e mês) e a própria hora/minuto, escolhidos por marcadores clicáveis.
-- **Configurações → Procurar FreeLLMAPI automaticamente**: acha a URL em localhost/portas usuais (e refaz a busca se a URL parar de responder).
+- **Configurações → Procurar uma API local automaticamente**: procura uma API compatível com OpenAI na sua própria máquina
+  (localhost/portas usuais) se a URL estiver vazia ou parar de responder. Nunca procura fora da sua máquina/rede.
 - **Multi chat**: escolha agente e/ou modelo, **+ Coluna** (até 8), envie. Cada coluna mantém sua própria conversa.
 
 ## Desktop / celular (Tauri 2)
@@ -61,7 +75,7 @@ Para "portátil" sem instalar nada, `npm run build` gera `app/dist/` (caminhos r
 ## Segurança
 
 - O servidor exige `Authorization: Bearer <token>` em tudo (exceto `/api/health`). Use um token longo.
-- Fora da sua rede local, coloque o servidor atrás de HTTPS (proxy reverso, Tailscale, etc.). A chave do FreeLLMAPI nunca volta para o app.
+- Fora da sua rede local, coloque o servidor atrás de HTTPS (proxy reverso, Tailscale, etc.). A chave da sua API nunca volta para o app.
 - No Android, conexão HTTP puro com o servidor pode ser bloqueada pelo sistema; prefira HTTPS.
 
 ## Testes

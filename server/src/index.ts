@@ -286,7 +286,7 @@ const publicSettings = () => {
   return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel, autoDiscover: c.autoDiscover };
 };
 app.get("/api/settings", async () => publicSettings());
-/** Procura o FreeLLMAPI nos endereços locais usuais e salva a URL achada. */
+/** Procura uma API de LLM compatível com OpenAI nos endereços locais usuais e salva a URL achada. */
 app.post("/api/settings/discover", async () => {
   const found = await discoverLlm();
   return { found, ...publicSettings() };
@@ -378,3 +378,8 @@ await app.listen({ port: PORT, host: HOST });
 startScheduler();
 console.log(`Servidor em http://${HOST}:${PORT}`);
 console.log(`Token de acesso (cole no app): ${TOKEN}`);
+{
+  const c = llmConfig();
+  if (!c.baseUrl || !c.apiKey)
+    console.log("Aviso: nenhuma API de LLM configurada. O Syntra não traz API nem chave; informe a URL e a chave da sua API em ⚙ Configurações (ou FREELLMAPI_URL/FREELLMAPI_KEY).");
+}

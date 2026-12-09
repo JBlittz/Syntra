@@ -2,6 +2,11 @@ import { getSetting, setSetting } from "./db.js";
 
 export type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
 
+/**
+ * O Syntra não inclui nenhuma API, chave ou servidor de LLM: cada pessoa configura a própria
+ * (URL + chave de um serviço compatível com OpenAI, como o FreeLLMAPI) em Configurações ou no .env.
+ */
+
 /** Tipo de modelo pedido ao FreeLLMAPI (abas da tela "Modelos") e estratégia de roteamento do chat. */
 export const TAGS = ["chat", "image", "video", "audio", "decision", "search"] as const;
 export const TIERS = ["balanced", "smartest", "fastest", "reliable"] as const;
@@ -9,7 +14,7 @@ export type Tag = (typeof TAGS)[number];
 export type Tier = (typeof TIERS)[number];
 
 export function llmConfig() {
-  const baseUrl = (getSetting("llm_base_url") ?? process.env.FREELLMAPI_URL ?? "http://localhost:3001").replace(/\/+$/, "");
+  const baseUrl = (getSetting("llm_base_url") ?? process.env.FREELLMAPI_URL ?? "").replace(/\/+$/, "");
   const apiKey = getSetting("llm_api_key") ?? process.env.FREELLMAPI_KEY ?? "";
   const defaultModel = getSetting("llm_default_model") ?? process.env.FREELLMAPI_MODEL ?? "auto";
   const autoDiscover = (getSetting("llm_auto_discover") ?? "1") === "1";
@@ -50,7 +55,7 @@ export type CompleteOpts = { tag?: Tag; tier?: Tier; timeoutMs?: number };
  */
 export async function complete(model: string, messages: ChatMsg[], opts: CompleteOpts = {}): Promise<string> {
   const { apiKey, autoDiscover } = llmConfig();
-  if (!apiKey) throw new Error("Chave do FreeLLMAPI não configurada (Configurações).");
+  if (!apiKey) throw new Error("Configure a chave da sua API de LLM em ⚙ Configurações (o Syntra não traz nenhuma API).");
   const tag = opts.tag ?? "chat";
   const tier = tag === "chat" ? opts.tier ?? "balanced" : undefined;
   const send = async (baseUrl: string) => {
@@ -65,11 +70,16 @@ export async function complete(model: string, messages: ChatMsg[], opts: Complet
   };
   let res: Response;
   try {
-    res = await send(llmConfig().baseUrl);
+    const baseUrl = llmConfig().baseUrl;
+    if (!baseUrl) throw new Error("sem URL");
+    res = await send(baseUrl);
   } catch (e) {
     // Servidor inacessível: se a busca automática estiver ligada, procura de novo e tenta mais uma vez.
     const found = autoDiscover ? await discoverLlm() : null;
-    if (!found) throw new Error(`Não consegui falar com o FreeLLMAPI (${llmConfig().baseUrl}).`);
+    if (!found) {
+      const u = llmConfig().baseUrl;
+      throw new Error(u ? `Não consegui falar com a API de LLM (${u}).` : "Configure a URL da sua API de LLM em ⚙ Configurações (o Syntra não traz nenhuma API).");
+    }
     res = await send(found);
   }
   if (res.ok && /^(audio|video|image)\//i.test(res.headers.get("content-type") ?? "")) {
@@ -102,7 +112,7 @@ const DISCOVER_PORTS = [3001, 3000, 4000, 8080, 8000, 5000, 3333, 3002];
 export async function discoverLlm(): Promise<string | null> {
   const own = Number(process.env.PORT ?? 8787);
   const cur = llmConfig().baseUrl;
-  const urls = new Set<string>([cur]);
+  const urls = new Set<string>(cur ? [cur] : []);
   if (process.env.FREELLMAPI_URL) urls.add(process.env.FREELLMAPI_URL.replace(/\/+$/, ""));
   for (const p of DISCOVER_PORTS) if (p !== own) for (const h of DISCOVER_HOSTS) urls.add(`http://${h}:${p}`);
   const probe = async (u: string): Promise<{ u: string; strong: boolean } | null> => {
@@ -124,6 +134,7 @@ export async function discoverLlm(): Promise<string | null> {
 
 export async function listModels(): Promise<string[]> {
   const { baseUrl, apiKey } = llmConfig();
+  if (!baseUrl) return ["auto"];
   try {
     const res = await fetch(`${baseUrl}/v1/models`, {
       headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},

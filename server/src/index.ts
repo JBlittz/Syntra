@@ -3,9 +3,10 @@ import cors from "@fastify/cors";
 import { randomUUID, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { db, setSetting } from "./db.js";
-import { complete, listModels, llmConfig, llmSlot, type ChatMsg } from "./llm.js";
-import { isRunning, runNode, systemPromptFor, pruneRuns } from "./runner.js";
-import { isValidCron, reschedule, startScheduler, unschedule } from "./scheduler.js";
+import { complete, discoverLlm, listModels, llmConfig, llmSlot, TAGS, TIERS, type ChatMsg, type Tag, type Tier } from "./llm.js";
+import { chatAsAgent, isRunning, runNode, pruneRuns } from "./runner.js";
+import { isValidCron, isValidTz, reschedule, scheduleTz, startScheduler, unschedule } from "./scheduler.js";
+import { parseSchedules, readSchedules, type ScheduleItem } from "./schedule.js";
 
 // ---------- auth token ----------
 const TOKEN_FILE = process.env.TOKEN_FILE ?? "./data/token.txt";
@@ -72,13 +73,13 @@ app.get("/api/health", async () => ({ ok: true }));
 // ---------- graph ----------
 app.get("/api/graph", async () => {
   const agents = db.prepare("SELECT * FROM agents").all();
-  const nodes = db
+  const nodes = (db
     .prepare(
       `SELECT n.*, (SELECT status FROM runs r WHERE r.node_id=n.id ORDER BY started_at DESC LIMIT 1) AS last_status,
               (SELECT finished_at FROM runs r WHERE r.node_id=n.id ORDER BY started_at DESC LIMIT 1) AS last_finished
        FROM nodes n`,
     )
-    .all();
+    .all() as any[]).map(nodeOut);
   const edges = db.prepare("SELECT * FROM edges").all();
   return { agents, nodes, edges };
 });
@@ -125,6 +126,23 @@ app.delete("/api/agents/:id", async (req) => {
 });
 
 // ---------- nodes (tasks / skills) ----------
+/** Linha do banco -> JSON da API (horários como lista; o cron antigo some). */
+function nodeOut(row: any) {
+  const { schedule: _legacy, schedules, ...rest } = row;
+  return { ...rest, schedules: readSchedules(schedules) };
+}
+const getNode = (id: string) => nodeOut(db.prepare("SELECT * FROM nodes WHERE id=?").get(id));
+
+/** Aceita `schedules` (lista) ou, por compatibilidade, `schedule` (um cron). undefined = não mexer. */
+function scheduleInput(b: Record<string, unknown>): ScheduleItem[] | undefined {
+  if (b.schedules !== undefined) {
+    try { return parseSchedules(b.schedules); } catch (e) { throw bad(e instanceof Error ? e.message : String(e)); }
+  }
+  const s = b.schedule !== undefined ? parseSchedule(b.schedule) : undefined;
+  if (s === undefined) return undefined;
+  return s === null ? [] : [{ repeat: "custom", hour: 0, minute: 0, cron: s }];
+}
+
 function parseSchedule(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
   const s = str(v, "schedule", 100);
@@ -132,18 +150,30 @@ function parseSchedule(v: unknown): string | null {
   return s;
 }
 
+/** Habilidades escolhem o tipo de modelo (tag) e, no chat, a estratégia. Tarefas não escolhem modelo. */
+function modelChoice(kind: string, tagIn: unknown, tierIn: unknown, cur?: { tag: Tag; tier: Tier }): { tag: Tag; tier: Tier } {
+  if (kind !== "skill") return { tag: "chat", tier: "balanced" };
+  const tag = tagIn === undefined ? cur?.tag ?? "chat" : (TAGS as readonly unknown[]).includes(tagIn) ? (tagIn as Tag) : (() => { throw bad(`tag inválida (use: ${TAGS.join(", ")})`); })();
+  const tier = tierIn === undefined ? cur?.tier ?? "balanced" : (TIERS as readonly unknown[]).includes(tierIn) ? (tierIn as Tier) : (() => { throw bad(`tier inválido (use: ${TIERS.join(", ")})`); })();
+  return { tag, tier: tag === "chat" ? tier : "balanced" };
+}
+
 app.post("/api/nodes", async (req) => {
   const b = obj(req.body);
   const agentId = str(b.agent_id, "agent_id", 100);
   if (!db.prepare("SELECT 1 FROM agents WHERE id=?").get(agentId)) throw bad("agent_id inexistente");
   const kind = b.kind === "skill" ? "skill" : "task";
+  const { tag, tier } = modelChoice(kind, b.tag, b.tier);
+  const newSchedules = scheduleInput(b) ?? [];
+  if (kind === "skill" && newSchedules.length) throw bad("Habilidades não têm agendamento; só tarefas");
   const id = randomUUID();
-  db.prepare("INSERT INTO nodes(id,agent_id,title,kind,prompt,schedule,enabled,x,y) VALUES(?,?,?,?,?,?,?,?,?)").run(
-    id, agentId, str(b.title, "title", 200), kind, str(b.prompt, "prompt", 20_000, false), parseSchedule(b.schedule),
+  db.prepare("INSERT INTO nodes(id,agent_id,title,kind,prompt,tag,tier,schedules,enabled,x,y) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
+    id, agentId, str(b.title, "title", 200), kind, str(b.prompt, "prompt", 20_000, false), tag, tier,
+    JSON.stringify(newSchedules),
     b.enabled === false ? 0 : 1, typeof b.x === "number" ? b.x : 0, typeof b.y === "number" ? b.y : 0,
   );
   reschedule(id);
-  return db.prepare("SELECT * FROM nodes WHERE id=?").get(id);
+  return getNode(id);
 });
 
 app.patch("/api/nodes/:id", async (req) => {
@@ -160,16 +190,22 @@ app.patch("/api/nodes/:id", async (req) => {
     title: b.title !== undefined ? str(b.title, "title", 200) : cur.title,
     kind: b.kind !== undefined ? (b.kind === "skill" ? "skill" : "task") : cur.kind,
     prompt: b.prompt !== undefined ? str(b.prompt, "prompt", 20_000, false) : cur.prompt,
-    schedule: b.schedule !== undefined ? parseSchedule(b.schedule) : cur.schedule,
+    schedules: scheduleInput(b) ?? readSchedules(cur.schedules),
     enabled: b.enabled !== undefined ? (b.enabled ? 1 : 0) : cur.enabled,
     x: b.x !== undefined ? num(b.x, "x") : cur.x,
     y: b.y !== undefined ? num(b.y, "y") : cur.y,
   };
-  db.prepare("UPDATE nodes SET agent_id=?,title=?,kind=?,prompt=?,schedule=?,enabled=?,x=?,y=? WHERE id=?").run(
-    agentId, next.title, next.kind, next.prompt, next.schedule, next.enabled, next.x, next.y, id,
+  if (next.kind === "skill") {
+    // virou habilidade: perde o cronômetro; só recusa se mandaram um agendamento junto
+    if (scheduleInput(b)?.length) throw bad("Habilidades não têm agendamento; só tarefas");
+    next.schedules = [];
+  }
+  const { tag, tier } = modelChoice(next.kind, b.tag, b.tier, cur);
+  db.prepare("UPDATE nodes SET agent_id=?,title=?,kind=?,prompt=?,tag=?,tier=?,schedules=?,enabled=?,x=?,y=? WHERE id=?").run(
+    agentId, next.title, next.kind, next.prompt, tag, tier, JSON.stringify(next.schedules), next.enabled, next.x, next.y, id,
   );
   reschedule(id);
-  return db.prepare("SELECT * FROM nodes WHERE id=?").get(id);
+  return getNode(id);
 });
 
 app.delete("/api/nodes/:id", async (req) => {
@@ -181,7 +217,9 @@ app.delete("/api/nodes/:id", async (req) => {
 
 app.post("/api/nodes/:id/run", async (req) => {
   const { id } = req.params as { id: string };
-  if (!db.prepare("SELECT 1 FROM nodes WHERE id=?").get(id)) throw new HttpError(404, "Nó não encontrado");
+  const n = db.prepare("SELECT kind FROM nodes WHERE id=?").get(id) as { kind: string } | undefined;
+  if (!n) throw new HttpError(404, "Nó não encontrado");
+  if (n.kind === "skill") throw bad("Habilidades são chamadas por tarefas ou agentes; não rodam sozinhas");
   if (isRunning(id)) throw new HttpError(409, "Já em execução");
   runNode(id, "manual").then(pruneRuns).catch((e) => app.log.warn(`run ${id}: ${e instanceof Error ? e.message : e}`));
   return { started: true };
@@ -193,22 +231,30 @@ app.get("/api/nodes/:id/runs", async (req) => {
 });
 
 // ---------- edges ----------
+// Uma conexão liga agentes e/ou nós. "possible" = a origem pode CHAMAR o destino (a IA recebe isso na mensagem);
+// "dependency" (só entre nós) = a origem roda antes e sua saída vira contexto do destino; não pode formar ciclo.
+const isAgent = (id: string) => !!db.prepare("SELECT 1 FROM agents WHERE id=?").get(id);
+const isNode = (id: string) => !!db.prepare("SELECT 1 FROM nodes WHERE id=?").get(id);
+
+function checkDependency(source: string, target: string) {
+  if (!isNode(source) || !isNode(target)) throw bad("Dependência só existe entre tarefas/habilidades; com agentes use chamada");
+  // reject a dependency that would close a cycle: is `source` already downstream of `target`?
+  const reach = db.prepare(
+    `WITH RECURSIVE down(id) AS (
+       SELECT ? UNION SELECT e.target FROM edges e JOIN down d ON e.source = d.id WHERE e.kind='dependency')
+     SELECT 1 FROM down WHERE id = ?`,
+  ).get(target, source);
+  if (reach) throw bad("Essa dependência criaria um ciclo");
+}
+
 app.post("/api/edges", async (req) => {
   const b = obj(req.body);
   const source = str(b.source, "source", 100);
   const target = str(b.target, "target", 100);
-  if (source === target) throw bad("Um nó não pode depender de si mesmo");
+  if (source === target) throw bad("Um ponto não pode se conectar a si mesmo");
   const kind = b.kind === "possible" ? "possible" : "dependency";
-  for (const n of [source, target]) if (!db.prepare("SELECT 1 FROM nodes WHERE id=?").get(n)) throw bad("nó inexistente");
-  if (kind === "dependency") {
-    // reject a dependency that would close a cycle: is `source` already downstream of `target`?
-    const reach = db.prepare(
-      `WITH RECURSIVE down(id) AS (
-         SELECT ? UNION SELECT e.target FROM edges e JOIN down d ON e.source = d.id WHERE e.kind='dependency')
-       SELECT 1 FROM down WHERE id = ?`,
-    ).get(target, source);
-    if (reach) throw bad("Essa dependência criaria um ciclo");
-  }
+  for (const n of [source, target]) if (!isAgent(n) && !isNode(n)) throw bad("agente ou ponto inexistente");
+  if (kind === "dependency") checkDependency(source, target);
   const id = randomUUID();
   try {
     db.prepare("INSERT INTO edges(id,source,target,kind) VALUES(?,?,?,?)").run(id, source, target, kind);
@@ -224,14 +270,7 @@ app.patch("/api/edges/:id", async (req) => {
   const cur = db.prepare("SELECT * FROM edges WHERE id=?").get(id) as any;
   if (!cur) throw new HttpError(404, "Conexão não encontrada");
   const kind = b.kind === "possible" ? "possible" : "dependency";
-  if (kind === "dependency" && cur.kind !== "dependency") {
-    const reach = db.prepare(
-      `WITH RECURSIVE down(id) AS (
-         SELECT ? UNION SELECT e.target FROM edges e JOIN down d ON e.source = d.id WHERE e.kind='dependency')
-       SELECT 1 FROM down WHERE id = ?`,
-    ).get(cur.target, cur.source);
-    if (reach) throw bad("Essa dependência criaria um ciclo");
-  }
+  if (kind === "dependency" && cur.kind !== "dependency") checkDependency(cur.source, cur.target);
   db.prepare("UPDATE edges SET kind=? WHERE id=?").run(kind, id);
   return db.prepare("SELECT * FROM edges WHERE id=?").get(id);
 });
@@ -242,9 +281,15 @@ app.delete("/api/edges/:id", async (req) => {
 });
 
 // ---------- settings / models ----------
-app.get("/api/settings", async () => {
+const publicSettings = () => {
   const c = llmConfig();
-  return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel };
+  return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel, autoDiscover: c.autoDiscover, timezone: scheduleTz() };
+};
+app.get("/api/settings", async () => publicSettings());
+/** Procura uma API de LLM compatível com OpenAI nos endereços locais usuais e salva a URL achada. */
+app.post("/api/settings/discover", async () => {
+  const found = await discoverLlm();
+  return { found, ...publicSettings() };
 });
 app.put("/api/settings", async (req) => {
   const b = obj(req.body);
@@ -255,8 +300,13 @@ app.put("/api/settings", async (req) => {
   }
   if (typeof b.apiKey === "string" && b.apiKey.trim()) setSetting("llm_api_key", b.apiKey.trim());
   if (b.defaultModel !== undefined) setSetting("llm_default_model", str(b.defaultModel, "defaultModel", 200));
-  const c = llmConfig();
-  return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel };
+  if (b.autoDiscover !== undefined) setSetting("llm_auto_discover", b.autoDiscover ? "1" : "0");
+  if (b.timezone !== undefined) {
+    const tz = str(b.timezone, "timezone", 64).trim();
+    if (!isValidTz(tz)) throw bad("Fuso horário inválido (use um nome IANA, ex.: UTC, America/Sao_Paulo)");
+    if (tz !== scheduleTz()) { setSetting("timezone", tz); startScheduler(); }
+  }
+  return publicSettings();
 });
 app.get("/api/models", async () => ({ models: await listModels() }));
 
@@ -311,11 +361,13 @@ app.post("/api/chats/:id/send", async (req) => {
   }
 
   await Promise.all(targets.map(async (t) => {
-    const msgs: ChatMsg[] = [];
-    if (t.agent) msgs.push({ role: "system", content: systemPromptFor(t.agent) });
-    msgs.push(...history.get(t.key)!, { role: "user", content: prompt });
+    const hist = history.get(t.key)!;
     let content = "", error: string | null = null;
-    try { content = await llmSlot(() => complete(t.model, msgs)); }
+    try {
+      content = t.agent
+        ? await chatAsAgent(t.agent, hist, prompt, t.model)
+        : await llmSlot(() => complete(t.model, [...hist, { role: "user", content: prompt }]));
+    }
     catch (e) { error = e instanceof Error ? e.message : String(e); }
     db.prepare("INSERT INTO chat_messages(id,chat_id,column_key,agent_id,model,role,content,error,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
       .run(randomUUID(), id, t.key, t.agentId, t.model, "assistant", content, error, Date.now());
@@ -331,3 +383,8 @@ await app.listen({ port: PORT, host: HOST });
 startScheduler();
 console.log(`Servidor em http://${HOST}:${PORT}`);
 console.log(`Token de acesso (cole no app): ${TOKEN}`);
+{
+  const c = llmConfig();
+  if (!c.baseUrl || !c.apiKey)
+    console.log("Aviso: nenhuma API de LLM configurada. O Syntra não traz API nem chave; informe a URL e a chave da sua API em ⚙ Configurações (ou FREELLMAPI_URL/FREELLMAPI_KEY).");
+}

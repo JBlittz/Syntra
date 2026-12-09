@@ -25,15 +25,18 @@ CREATE TABLE IF NOT EXISTS nodes (
   title TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('task','skill')),
   prompt TEXT NOT NULL DEFAULT '',
+  tag TEXT NOT NULL DEFAULT 'chat',
+  tier TEXT NOT NULL DEFAULT 'balanced',
   schedule TEXT,
+  schedules TEXT NOT NULL DEFAULT '[]',
   enabled INTEGER NOT NULL DEFAULT 1,
   x REAL NOT NULL DEFAULT 0,
   y REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS edges (
   id TEXT PRIMARY KEY,
-  source TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  target TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  target TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'dependency' CHECK (kind IN ('dependency','possible')),
   UNIQUE (source, target)
 );
@@ -70,7 +73,40 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- Conexões ligam agentes e nós (sem FK): a limpeza é feita por gatilhos.
+CREATE TRIGGER IF NOT EXISTS agents_del_edges AFTER DELETE ON agents BEGIN
+  DELETE FROM edges WHERE source = OLD.id OR target = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS nodes_del_edges AFTER DELETE ON nodes BEGIN
+  DELETE FROM edges WHERE source = OLD.id OR target = OLD.id;
+END;
 `);
+
+// ---- migração de bancos antigos ----
+// edges antigas tinham FK para nodes: recria sem FK para aceitar agentes.
+const edgesSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='edges'").get() as { sql: string } | undefined)?.sql ?? "";
+if (/REFERENCES\s+nodes/i.test(edgesSql)) {
+  db.exec(`
+    CREATE TABLE edges_new (
+      id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'dependency' CHECK (kind IN ('dependency','possible')),
+      UNIQUE (source, target));
+    INSERT INTO edges_new SELECT id, source, target, kind FROM edges;
+    DROP TABLE edges;
+    ALTER TABLE edges_new RENAME TO edges;`);
+}
+const nodeCols = (db.prepare("PRAGMA table_info(nodes)").all() as { name: string }[]).map((c) => c.name);
+if (!nodeCols.includes("tag")) db.exec("ALTER TABLE nodes ADD COLUMN tag TEXT NOT NULL DEFAULT 'chat'");
+if (!nodeCols.includes("tier")) db.exec("ALTER TABLE nodes ADD COLUMN tier TEXT NOT NULL DEFAULT 'balanced'");
+if (!nodeCols.includes("schedules")) db.exec("ALTER TABLE nodes ADD COLUMN schedules TEXT NOT NULL DEFAULT '[]'");
+// cron único antigo -> lista de horários (item "custom")
+for (const r of db.prepare("SELECT id, schedule FROM nodes WHERE schedule IS NOT NULL").all() as { id: string; schedule: string }[]) {
+  db.prepare("UPDATE nodes SET schedules=?, schedule=NULL WHERE id=?").run(
+    JSON.stringify([{ repeat: "custom", hour: 0, minute: 0, cron: r.schedule }]), r.id,
+  );
+}
+// Habilidades não têm cronômetro.
+db.exec("UPDATE nodes SET schedules='[]' WHERE kind='skill'");
 
 // A run left as 'running' by a previous process can never finish: mark it.
 db.prepare(

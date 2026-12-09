@@ -56,6 +56,7 @@ Servidor em Docker: `docker build -t syntra-server server && docker run -d -p 87
   `x-model-type` / `x-routing-strategy` (cabeçalhos) — ajuste em `server/src/llm.ts` se o seu FreeLLMAPI usar outro formato.
 - Em cada tarefa: mensagem, **lista de horários** (▶ Executar e histórico também). Cada horário tem a própria repetição
   (Diário, Semanal com dias da semana, Mensal com dia, Anual com dia e mês) e a própria hora/minuto, escolhidos por marcadores clicáveis.
+- **Configurações → Fuso horário**: fuso dos agendamentos (padrão **UTC**; ex.: `America/Sao_Paulo`). Também pode vir da variável `TZ`.
 - **Configurações → Procurar uma API local automaticamente**: procura uma API compatível com OpenAI na sua própria máquina
   (localhost/portas usuais) se a URL estiver vazia ou parar de responder. Nunca procura fora da sua máquina/rede.
 - **Multi chat**: escolha agente e/ou modelo, **+ Coluna** (até 8), envie. Cada coluna mantém sua própria conversa.
@@ -80,7 +81,7 @@ Para "portátil" sem instalar nada, `npm run build` gera `app/dist/` (caminhos r
 
 ## Testes
 
-`cd server && npm test` — 10 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo, habilidades/tags, chamadas entre IAs, busca automática).
+`cd server && npm test` — 11 testes de integração contra um FreeLLMAPI simulado (auth, CRUD, ciclos, dependências, erro, multi chat, segredo, habilidades/tags, chamadas entre IAs, busca automática, fuso horário).
 
 ## Branches e releases
 
@@ -88,3 +89,7 @@ Para "portátil" sem instalar nada, `npm run build` gera `app/dist/` (caminhos r
 - `master` (padrão): só versões de release, marcadas com tag (`v0.1`, …).
 
 Detalhes em [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licença
+
+[MIT](LICENSE).

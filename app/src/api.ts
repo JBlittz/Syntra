@@ -32,7 +32,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
-export type LlmSettings = { baseUrl: string; hasKey: boolean; defaultModel: string; autoDiscover: boolean };
+export type LlmSettings = { baseUrl: string; hasKey: boolean; defaultModel: string; autoDiscover: boolean; timezone: string };
 
 export const api = {
   graph: () => req<Graph>("GET", "/api/graph"),
@@ -48,7 +48,7 @@ export const api = {
   patchEdge: (id: string, kind: Edge["kind"]) => req<Edge>("PATCH", `/api/edges/${id}`, { kind }),
   delEdge: (id: string) => req("DELETE", `/api/edges/${id}`),
   settings: () => req<LlmSettings>("GET", "/api/settings"),
-  putSettings: (b: { baseUrl?: string; apiKey?: string; defaultModel?: string; autoDiscover?: boolean }) =>
+  putSettings: (b: { baseUrl?: string; apiKey?: string; defaultModel?: string; autoDiscover?: boolean; timezone?: string }) =>
     req<LlmSettings>("PUT", "/api/settings", b),
   discoverLlm: () => req<LlmSettings & { found: string | null }>("POST", "/api/settings/discover"),
   models: () => req<{ models: string[] }>("GET", "/api/models"),

@@ -18,7 +18,7 @@ server/   Node 22 + Fastify 5 + SQLite (node:sqlite) + node-cron. TypeScript rod
   src/index.ts      rotas HTTP, auth por Bearer token, validação de entrada
   src/db.ts         schema SQLite (agents, nodes, edges, runs, chats, chat_messages, settings)
   src/runner.ts     executa um nó: roda dependências upstream antes e passa a saída como contexto
-  src/scheduler.ts  agenda nós com cron (fuso via TZ, padrão America/Sao_Paulo)
+  src/scheduler.ts  agenda nós com cron (fuso: Configurações > TZ > UTC)
   src/llm.ts        cliente FreeLLMAPI + limitador de concorrência (LLM_CONCURRENCY)
   src/smoke.test.ts testes de integração (sobe o servidor e um FreeLLMAPI falso)
   scripts/          mock-llm.mjs (FreeLLMAPI falso, porta 3001), seed-demo.mjs (mapa de exemplo)

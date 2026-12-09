@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { db, setSetting } from "./db.js";
 import { complete, discoverLlm, listModels, llmConfig, llmSlot, TAGS, TIERS, type ChatMsg, type Tag, type Tier } from "./llm.js";
 import { chatAsAgent, isRunning, runNode, pruneRuns } from "./runner.js";
-import { isValidCron, reschedule, startScheduler, unschedule } from "./scheduler.js";
+import { isValidCron, isValidTz, reschedule, scheduleTz, startScheduler, unschedule } from "./scheduler.js";
 import { parseSchedules, readSchedules, type ScheduleItem } from "./schedule.js";
 
 // ---------- auth token ----------
@@ -283,7 +283,7 @@ app.delete("/api/edges/:id", async (req) => {
 // ---------- settings / models ----------
 const publicSettings = () => {
   const c = llmConfig();
-  return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel, autoDiscover: c.autoDiscover };
+  return { baseUrl: c.baseUrl, hasKey: !!c.apiKey, defaultModel: c.defaultModel, autoDiscover: c.autoDiscover, timezone: scheduleTz() };
 };
 app.get("/api/settings", async () => publicSettings());
 /** Procura uma API de LLM compatível com OpenAI nos endereços locais usuais e salva a URL achada. */
@@ -301,6 +301,11 @@ app.put("/api/settings", async (req) => {
   if (typeof b.apiKey === "string" && b.apiKey.trim()) setSetting("llm_api_key", b.apiKey.trim());
   if (b.defaultModel !== undefined) setSetting("llm_default_model", str(b.defaultModel, "defaultModel", 200));
   if (b.autoDiscover !== undefined) setSetting("llm_auto_discover", b.autoDiscover ? "1" : "0");
+  if (b.timezone !== undefined) {
+    const tz = str(b.timezone, "timezone", 64).trim();
+    if (!isValidTz(tz)) throw bad("Fuso horário inválido (use um nome IANA, ex.: UTC, America/Sao_Paulo)");
+    if (tz !== scheduleTz()) { setSetting("timezone", tz); startScheduler(); }
+  }
   return publicSettings();
 });
 app.get("/api/models", async () => ({ models: await listModels() }));

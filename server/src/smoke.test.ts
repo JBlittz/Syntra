@@ -38,7 +38,7 @@ before(async () => {
   }).listen(13999);
   srv = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     env: { ...process.env, PORT: "18787", HOST: "127.0.0.1", APP_TOKEN: "t0k", DB_PATH: join(dir, "a.db"),
-      FREELLMAPI_URL: "http://127.0.0.1:13999", FREELLMAPI_KEY: "fk" },
+      FREELLMAPI_URL: "http://127.0.0.1:13999", FREELLMAPI_KEY: "fk", TZ: "" },
     stdio: "ignore",
   });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(API + "/api/health")).ok) return; } catch {} await sleep(250); }
@@ -165,6 +165,13 @@ test("AIs are told about their connections and can call each other asynchronousl
   await j("DELETE", `/api/agents/${B.id}`);
   const g2 = (await j("GET", "/api/graph")).body.edges.length;
   assert.equal(g1 - g2, 2, "edges of a deleted agent are removed");
+});
+
+test("timezone defaults to UTC, can be changed and rejects invalid names", async () => {
+  assert.equal((await j("GET", "/api/settings")).body.timezone, "UTC");
+  assert.equal((await j("PUT", "/api/settings", { timezone: "America/Sao_Paulo" })).body.timezone, "America/Sao_Paulo");
+  assert.equal((await j("PUT", "/api/settings", { timezone: "Nada/Disso" })).status, 400);
+  assert.equal((await j("PUT", "/api/settings", { timezone: "UTC" })).body.timezone, "UTC");
 });
 
 test("auto-discovery finds the configured FreeLLMAPI and the toggle persists", async () => {
